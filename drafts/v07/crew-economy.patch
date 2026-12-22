@@ -1,0 +1,107 @@
+--- a/assets/index.html
++++ b/assets/index.html
+@@ -635,6 +635,6 @@
+ }
+ function avg(k){const f=fleet();return sum(f.map(v=>bonus(v)[k]))/f.length}
+-function wageOf(v){return Math.ceil(sum(v.crew.map((n,i)=>n*(1.08+.48*roles[i].rank)))*(1-bonus(v).pay)*(1-S.skill[4]*.05))}
+-const maintenance=v=>[3,6,11,17,24,36,49,75,133][v.t]+sum(v.up)*2
++function wageOf(v){return Math.ceil(sum(v.crew)*(1-bonus(v).pay)*(1-S.skill[4]*.05))}
++const maintenance=v=>Math.ceil([3,6,11,17,24,36,49,75,133][v.t]/2)+sum(v.up)
+ const dailyCost=v=>maintenance(v)+wageOf(v)
+ function minimumCost(t){
+@@ -644,5 +644,22 @@
+ }
+ const wages=()=>sum(S.ships.map(dailyCost))
+-const useFood=()=>Math.max(1,Math.ceil(sailors()/12*(1-avg('eat'))*(1-S.skill[4]*.04)))
++// Food is still the existing trade goods. Track sub-unit consumption in integer millionths.
++const FOOD_SCALE=1000000
++const foodRateTicks=()=>Math.max(0,Math.round(sailors()*25000*(1-avg('eat'))*(1-S.skill[4]*.04)))
++const useFood=()=>foodRateTicks()/FOOD_SCALE
++const foodCarry=()=>Number.isSafeInteger(S.foodCarry)&&S.foodCarry>=0&&S.foodCarry<FOOD_SCALE?S.foodCarry:0
++const foodDue=()=>foodCarry()+foodRateTicks()
++const foodDays=()=>foodRateTicks()?Math.max(0,Math.floor((stocks()*FOOD_SCALE-foodCarry())/foodRateTicks())):0
++const canFeedDay=()=>stocks()*FOOD_SCALE>=foodDue()
++const foodRateLabel=()=>String(Number(useFood().toFixed(4)))
++function consumeDayFood(){
++ const due=foodDue(),fed=stocks()*FOOD_SCALE>=due
++ const eat=Math.min(stocks(),Math.floor(due/FOOD_SCALE))
++ for(let q=0;q<eat;q++){
++  let k=food.filter(j=>S.cargo[j]>0);if(!k.length)break;S.cargo[k[(S.day+q)%k.length]]--
++ }
++ S.foodCarry=fed?due%FOOD_SCALE:0
++ return fed
++}
+ function sight(){return (280+S.skill[2]*12)*(1+Math.max(...fleet().map(v=>bonus(v).sight+.1*v.up[6])))*(dist(S,ports[S.home])<330?1+.2*S.lv[11]:1)*([1,.46,.8,.64,.95][S.weather])*(night()?.7:1)}
+ function night(){return S.hour<5.5||S.hour>=19.5}
+@@ -809,5 +826,5 @@
+  }
+  const L=S.lv,add=(j,n)=>{mixStock(S.box,S.boxCost,j,Math.min(warehouse()-sum(S.box),n),0)}
+- if(stocks()>=useFood()&&S.money>=wages()){
++ if(canFeedDay()&&S.money>=wages()){
+  add(7,L[2]*2);add(4,L[3]*2);add(0,L[7]*2);add(16,L[7]);add(homeGoods[homes.indexOf(S.home)],2)
+  S.money+=6*L[9]
+@@ -819,8 +836,5 @@
+  if(captive)return
+  const count=food.filter(j=>S.cargo[j]>0).length;S.diet=count
+- let eat=useFood(),fed=stocks()>=eat
+- for(let q=0;q<eat;q++){
+- let k=food.filter(j=>S.cargo[j]>0);if(!k.length)break;S.cargo[k[(S.day+q)%k.length]]--
+- }
++ const fed=consumeDayFood()
+  let change=(fed?[-6,-2,0,2,4][count]:-11)+(paid?0:-12)
+  S.morale=clamp(S.morale+change,0,100)
+@@ -904,5 +918,5 @@
+  let passed=0
+  for(let j=0;j<days;j++){
+-  if(stocks()<useFood()||S.money<wages())break
++  if(!canFeedDay()||S.money<wages())break
+   for(let k=0;k<24;k+=3){stepClock(3);npcTime(3,false)}
+   passed++;if(Object.values(S.finance).some(d=>d?.due===S.day))break
+@@ -1038,5 +1052,5 @@
+  ${sep}${B(icon(7,26)+`<span id="cargoNow">${hold()}/${tonnage()}</span>`,'hold','plain')}
+  ${sep}${B(I('c9',33,27)+`<span id="crewNow">${sailors()}</span>`,'crew','plain')}
+- ${sep}${B(icon(1,26)+`<span id="stNow" style="${stocks()<3*useFood()?'color:#ff9b72':''}">${Math.floor(stocks()/useFood())} ${T('gün','days')}</span>`,'hold','plain')}
++ ${sep}${B(icon(1,26)+`<span id="stNow" style="${foodDays()<3?'color:#ff9b72':''}">${foodDays()} ${T('gün','days')}</span>`,'hold','plain')}
+  ${sep}${B(icon(11)+`<span id="morNow">${S.morale}%</span>`,'crew','plain')}
+  ${sep}${B(`<div class="rt" style="font-weight:400"><span id="dateNow">${dateOf(S.day)}</span><br><small id="timeNow">${clock()} · ${L(weather[S.weather])}</small></div>${icon(16,29)}`,'weather','plain')}
+@@ -1075,5 +1089,5 @@
+  const update=(id,v)=>{let el=$(id);if(el.textContent!==String(v))el.textContent=v}
+  update('goldNow',fmt(S.money));update('crewNow',sailors());update('cargoNow',hold()+'/'+tonnage())
+- update('stNow',Math.floor(stocks()/useFood())+' '+T('gün','days'));$('stNow').style.color=stocks()<3*useFood()?'#ff9b72':''
++ update('stNow',foodDays()+' '+T('gün','days'));$('stNow').style.color=foodDays()<3?'#ff9b72':''
+  update('morNow',S.morale+'%');update('dateNow',dateOf(S.day));update('timeNow',clock()+' · '+L(weather[S.weather]))
+  let a=[S,...S.path],km=sum(a.slice(1).map((b,i)=>nm(a[i],b))),v=S.path.length?spd():0
+@@ -2419,5 +2433,5 @@
+  let max=warehouse(),b=storage
+  let list=Glist.filter(i=>S.cargo[i]||S.box[i]||b)
+- sheet(b?T('Köy deposu','Village stores'):T('Kargo ve erzak','Cargo & provisions'),`<div class="band spread"><div>${T('Ambar','Hold')} ${hold()} / ${tonnage()}</div><div>${T('Depo','Store')} ${sum(S.box)} / ${max}</div><div>${T('Günlük erzak','Daily provisions')} ${useFood()} · ${Math.floor(stocks()/useFood())} ${T('gün','days')}</div></div>
++ sheet(b?T('Köy deposu','Village stores'):T('Kargo ve erzak','Cargo & provisions'),`<div class="band spread"><div>${T('Ambar','Hold')} ${hold()} / ${tonnage()}</div><div>${T('Depo','Store')} ${sum(S.box)} / ${max}</div><div>${T('Günlük erzak','Daily provisions')} ${foodRateLabel()} · ${foodDays()} ${T('gün','days')}</div></div>
+  <div class="split"><div class="scroll grow spad">${list.map(j=>`<div class="row line">${I(goods(j),33)}<span class="grow">${L(G[j])}</span><div style="width:84px" class="rt">${S.cargo[j]} / ${S.box[j]}</div>${b?B('−10','put:'+j+':10','sm',!S.cargo[j])+B('−1','put:'+j+':1','sm',!S.cargo[j])+B('+1','get:'+j+':1','sm',!S.box[j])+B('+10','get:'+j+':10','sm',!S.box[j]):B(T('At','Discard'),'dump:'+j,'sm',!S.cargo[j])}</div>`).join('')||T('Ambar boş.','Empty hold.')}</div>
+  <div class="side scroll stack"><div class="row">${icon(1,44)}<h3>${T('Kumanya','Rations')}</h3></div>
+@@ -3356,4 +3370,5 @@
+  S.finance??={bank:null,pirate:null}
+  S.boxCost??=zero(G.length)
++ S.foodCarry=foodCarry()
+  const away=S.ships.filter(v=>v.route)
+  if(away.length){
+@@ -3468,5 +3483,5 @@
+   if(h){
+    h.today=0
+-   if(banned(i)||diplomacy(playerF(i))||h.paused||S.money<wages()||stocks()<useFood())continue
++   if(banned(i)||diplomacy(playerF(i))||h.paused||S.money<wages()||!canFeedDay())continue
+    const g=h.good,m=S.markets[i]
+    const units=Math.min(h.level,Math.max(0,Math.ceil(priceScale(m,g)*1.92-m.stock[g])))
+@@ -3568,5 +3583,5 @@
+  ${pair(T('Maaşlar','Wages'),money(sum(S.ships.map(wageOf))))}
+  ${pair(T('Gemi bakımı','Upkeep'),money(sum(S.ships.map(maintenance))))}
+- <div class="spread"><b>${T('Toplam','Total')} ${money(wages())}</b><small>${T('Erzak','Rations')} · ${Math.floor(stocks()/useFood())} ${T('gün','days')}</small></div>
++ <div class="spread"><b>${T('Toplam','Total')} ${money(wages())}</b><small>${T('Erzak','Rations')} · ${foodDays()} ${T('gün','days')}</small></div>
+  <h3>${T('Şehir kayıtları','Local accounts')}</h3>
+  ${a.map(({c,i})=>`<div class="stack line"><div class="spread"><strong>${ports[i].name}</strong>${repLine(i)}</div>
+@@ -3854,5 +3869,5 @@
+  case 'crown':if(S.lv[12]>=3&&S.money>=350000&&!S.king&&S.level>=18){kingdomPrompt()}else msg('Konak 3, seviye 18 ve 350.000 altın gerekli.','Requires manor 3, level 18 and 350,000 gold.');break
+  case 'log':logPage();break
+- case 'wait':ask(T('Limanda bekle','Wait in port'),`<p>${T('Günlük maaş, bakım ve erzak gerekir. Vade gününde bekleme durur.','Daily wages, upkeep and food apply. Waiting stops on a payment date.')} ${money(wages())} · ${useFood()} ${T('erzak / gün','rations / day')}</p>`,[1,3,7,30].map(d=>B(d+' '+T('gün','days'),'rest:'+d,'green')).join(''));break
++ case 'wait':ask(T('Limanda bekle','Wait in port'),`<p>${T('Günlük maaş, bakım ve erzak gerekir. Vade gününde bekleme durur.','Daily wages, upkeep and food apply. Waiting stops on a payment date.')} ${money(wages())} · ${foodRateLabel()} ${T('erzak / gün','rations / day')}</p>`,[1,3,7,30].map(d=>B(d+' '+T('gün','days'),'rest:'+d,'green')).join(''));break
+  case 'rest':{dismiss();const days=waitDays(j);portScene();if(days<j)msg(days+' gün geçti. Erzak, altın ve vadeleri kontrol et.',days+' days passed. Check supplies, gold and due dates.');else msg('Takvim ilerledi.','Time advanced.');break}
+  default:battleAction(a,b,c)
